@@ -1,0 +1,165 @@
+// Prisma schema for ADHD Task Planner
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// Core Task model
+model Task {
+  id            String    @id @default(uuid())
+  title         String
+  description   String?
+  
+  // Time estimates
+  durationMins  Int       @default(30) // 5-240
+  
+  // Scheduling constraints
+  deadline      DateTime?
+  earliestStart DateTime?
+  
+  // Energy and priority
+  energy        String    @default("med") // low, med, high
+  priority      Int       @default(3) // 1-5
+  
+  // Context/category
+  category      String    @default("general")
+  
+  // ADHD-specific
+  aversion      Int       @default(1) // 1-5 dread level
+  
+  // Splitting
+  canSplit      Boolean   @default(false)
+  minChunkMins  Int       @default(15)
+  
+  // Recurring
+  isRecurring   Boolean   @default(false)
+  recurrenceRule String?  // "daily", "weekly:mon,wed,fri", etc.
+  
+  // Status
+  status        String    @default("pending") // pending, completed, skipped, archived
+  completedAt   DateTime?
+  
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Relations
+  subtasks      Subtask[]
+  planBlocks    PlanBlock[]
+  occurrences   TaskOccurrence[]
+}
+
+// Subtasks for breaking down large tasks
+model Subtask {
+  id            String   @id @default(uuid())
+  taskId        String
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title         String
+  durationMins  Int      @default(15)
+  order         Int      @default(0)
+  completed     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+}
+
+// For recurring tasks, we generate occurrences
+model TaskOccurrence {
+  id            String    @id @default(uuid())
+  taskId        String
+  task          Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  occurDate     DateTime
+  status        String    @default("pending") // pending, completed, skipped
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+// Day plan
+model DayPlan {
+  id            String      @id @default(uuid())
+  date          DateTime    @unique
+  mode          String      @default("gentle") // gentle, sprint
+  
+  // Stats
+  totalPlanned  Int         @default(0) // minutes
+  totalCompleted Int        @default(0) // minutes
+  
+  // Status
+  status        String      @default("draft") // draft, active, completed
+  
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  
+  blocks        PlanBlock[]
+}
+
+// Individual time blocks in a plan
+model PlanBlock {
+  id            String   @id @default(uuid())
+  dayPlanId     String
+  dayPlan       DayPlan  @relation(fields: [dayPlanId], references: [id], onDelete: Cascade)
+  
+  taskId        String?
+  task          Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  
+  // Time slot
+  startTime     DateTime
+  endTime       DateTime
+  durationMins  Int
+  
+  // Block type
+  blockType     String   @default("task") // task, break, buffer
+  
+  // State
+  status        String   @default("scheduled") // scheduled, in_progress, completed, skipped
+  isLocked      Boolean  @default(false)
+  isSplit       Boolean  @default(false)
+  splitIndex    Int?     // which chunk if split
+  
+  // For explanations
+  placementReasons String? // JSON array of reasons
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// User settings
+model Settings {
+  id                    String   @id @default("default")
+  
+  // Availability windows (JSON array)
+  availabilityWindows   String   @default("[{\"start\":\"09:00\",\"end\":\"12:00\"},{\"start\":\"13:00\",\"end\":\"17:30\"}]")
+  
+  // Energy curve
+  peakEnergyTime        String   @default("morning") // morning, afternoon, evening
+  
+  // Break settings
+  shortBreakMins        Int      @default(10)
+  longBreakMins         Int      @default(30)
+  workBlockMaxMins      Int      @default(60) // max work before break (45-90)
+  
+  // Mode defaults
+  defaultMode           String   @default("gentle") // gentle, sprint
+  
+  // Buffer settings (gentle mode)
+  gentleBufferMins      Int      @default(10)
+  sprintBufferMins      Int      @default(5)
+  
+  // Context switch penalty multiplier
+  contextSwitchPenalty  Float    @default(1.0)
+  
+  updatedAt             DateTime @updatedAt
+}
+
+// Session state for "Now" mode
+model NowSession {
+  id              String    @id @default("current")
+  currentBlockId  String?
+  status          String    @default("idle") // idle, active, paused
+  startedAt       DateTime?
+  pausedAt        DateTime?
+  totalPausedMins Int       @default(0)
+  updatedAt       DateTime  @updatedAt
+}
